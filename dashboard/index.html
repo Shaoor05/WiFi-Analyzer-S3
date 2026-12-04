@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32-S3 Visual Wi-Fi Channel &amp; Packet Analyzer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-base: #0b0f19;
+      --bg-card: #131a2a;
+      --bg-card-hover: #182136;
+      --border-subtle: #232f48;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent-blue: #38bdf8;
+      --accent-indigo: #818cf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      line-height: 1.5;
+      min-height: 100vh;
+      padding: 1.25rem;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    /* Header & Controls */
+    header {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 1.15rem 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+
+    .brand h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .brand h1 .tag {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent-blue);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+    }
+
+    .brand p {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    button {
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border-radius: 9px;
+      padding: 0.55rem 1rem;
+      cursor: pointer;
+      border: 1px solid var(--border-subtle);
+      background: #1e293b;
+      color: var(--text-primary);
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    button:hover:not(:disabled) {
+      background: #273549;
+      border-color: #3b4f6e;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #ffffff;
+    }
+
+    button.primary:hover:not(:disabled) {
+      filter: brightness(1.1);
+    }
+
+    button.primary.connected {
+      background: linear-gradient(135deg, #dc2626, #b91c1c);
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+
+    button.demo-active {
+      background: rgba(129, 140, 248, 0.18);
+      border-color: var(--accent-indigo);
+      color: #c7d2fe;
+    }
+
+    button.pause-active {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: var(--amber);
+      color: #fde68a;
+    }
+
+    /* Status Bar */
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 0.75rem 1.25rem;
+      font-size: 0.85rem;
+    }
+
+    .status-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1.25rem;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-weight: 600;
+      padding: 0.25rem 0.7rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      background: rgba(100, 116, 139, 0.15);
+      color: var(--text-secondary);
+      border: 1px solid rgba(100, 116, 139, 0.3);
+    }
+
+    .status-badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+
+    .status-badge.live {
+      background: rgba(16, 185, 129, 0.14);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .status-badge.live .dot {
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+      animation: pulse 1.6s infinite;
+    }
+
+    .status-badge.demo {
+      background: rgba(129, 140, 248, 0.15);
+      color: #c7d2fe;
+      border-color: rgba(129, 140, 248, 0.35);
+    }
+
+    .status-badge.demo .dot {
+      background: var(--accent-indigo);
+      box-shadow: 0 0 8px var(--accent-indigo);
+      animation: pulse 1.6s infinite;
+    }
+
+    .status-badge.paused {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    .status-badge.paused .dot {
+      background: var(--amber);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .metric {
+      color: var(--text-secondary);
+    }
+
+    .metric strong {
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .notice-banner {
+      display: none;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+      border-radius: 10px;
+      padding: 0.7rem 1rem;
+      font-size: 0.85rem;
+    }
+
+    .notice-banner.visible {
+      display: block;
+    }
+
+    /* Charts Grid */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+    }
+
+    @media (max-width: 960px) {
+      .charts-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 1.2rem 1.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .panel-header h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .panel-header span {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .chart-wrapper {
+      position: relative;
+      height: 290px;
+      width: 100%;
+    }
+
+    .legend-row {
+      display: flex;
+      gap: 1rem;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+    }
+
+    /* Access Points Table */
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+
+    thead th {
+      text-align: left;
+      padding: 0.7rem 0.85rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+      border-bottom: 1px solid var(--border-subtle);
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+      transition: color 0.15s;
+    }
+
+    thead th:hover {
+      color: var(--text-primary);
+    }
+
+    thead th .sort-arrow {
+      margin-left: 0.3rem;
+      font-size: 0.72rem;
+      color: var(--accent-blue);
+    }
+
+    tbody td {
+      padding: 0.65rem 0.85rem;
+      border-bottom: 1px solid rgba(35, 47, 72, 0.55);
+      vertical-align: middle;
+    }
+
+    tbody tr:hover {
+      background: var(--bg-card-hover);
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .ch-pill {
+      display: inline-block;
+      min-width: 2rem;
+      text-align: center;
+      padding: 0.15rem 0.45rem;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 0.78rem;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent-blue);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    .signal-cell {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .signal-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 16px;
+    }
+
+    .signal-bars .bar {
+      width: 4px;
+      border-radius: 1.5px;
+      background: #273549;
+      transition: background 0.2s;
+    }
+
+    .signal-bars .bar:nth-child(1) { height: 4px; }
+    .signal-bars .bar:nth-child(2) { height: 7px; }
+    .signal-bars .bar:nth-child(3) { height: 10px; }
+    .signal-bars .bar:nth-child(4) { height: 13px; }
+    .signal-bars .bar:nth-child(5) { height: 16px; }
+
+    .signal-bars.strong .bar.active { background: var(--emerald); }
+    .signal-bars.medium .bar.active { background: var(--amber); }
+    .signal-bars.weak .bar.active { background: var(--red); }
+
+    .empty-state {
+      text-align: center;
+      padding: 2rem 1rem;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>
+          ESP32-S3 Wi-Fi Channel &amp; Packet Analyzer
+          <span class="tag">2.4 GHz • Ch 1–13</span>
+        </h1>
+        <p>Zero-install Web Serial telemetry dashboard (115200 baud, 120 ms/channel sweep)</p>
+      </div>
+      <div class="controls">
+        <button id="btnConnect" class="primary">Connect ESP32-S3 (USB Serial)</button>
+        <button id="btnDemo">Demo Mode (Simulated Data)</button>
+        <button id="btnPause" disabled>Pause Stream</button>
+      </div>
+    </header>
+
+    <div id="noticeBanner" class="notice-banner"></div>
+
+    <div class="status-strip">
+      <div class="status-group">
+        <span id="statusBadge" class="status-badge">
+          <span class="dot"></span>
+          <span id="statusText">Disconnected</span>
+        </span>
+        <span class="metric">Sweep Rate: <strong id="sweepRate">0.00</strong> sweeps/sec</span>
+        <span class="metric">Total Packets (Sweep): <strong id="totalPkts">0</strong></span>
+        <span class="metric">Active APs: <strong id="apCount">0</strong></span>
+      </div>
+      <div class="metric">
+        Best Channel: <strong id="bestChannel">—</strong>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <!-- Panel A: Channel Traffic Bar Chart -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>2.4 GHz Channel Traffic (Ch 1–13)</h2>
+          <span>802.11 frames per 120 ms dwell</span>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="trafficChart"></canvas>
+        </div>
+      </section>
+
+      <!-- Panel B: Channel Signal Congestion Chart -->
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Channel Signal Congestion (Ch 1–13)</h2>
+          <div class="legend-row">
+            <span class="legend-item"><span class="swatch" style="background: var(--emerald)"></span>Clean (&lt;35%)</span>
+            <span class="legend-item"><span class="swatch" style="background: var(--amber)"></span>Moderate (35–64%)</span>
+            <span class="legend-item"><span class="swatch" style="background: var(--red)"></span>Crowded (&ge;65%)</span>
+          </div>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="congestionChart"></canvas>
+        </div>
+      </section>
+    </div>
+
+    <!-- Panel C: Detected Access Points Table -->
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Detected Access Points (Beacons)</h2>
+        <span>Click any column header to sort</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-sort="ssid">SSID <span class="sort-arrow"></span></th>
+              <th data-sort="bssid">BSSID (MAC) <span class="sort-arrow"></span></th>
+              <th data-sort="ch">Channel <span class="sort-arrow"></span></th>
+              <th data-sort="rssi">RSSI (dBm) <span class="sort-arrow">&#9660;</span></th>
+              <th data-sort="pct">Signal <span class="sort-arrow"></span></th>
+            </tr>
+          </thead>
+          <tbody id="apTableBody">
+            <tr>
+              <td colspan="5" class="empty-state">
+                Connect an ESP32-S3 via USB Serial or toggle <strong>Demo Mode</strong> to inspect nearby Wi-Fi networks.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      // ---------------------------------------------------------------------
+      // State & DOM References
+      // ---------------------------------------------------------------------
+      const CHANNELS = Array.from({ length: 13 }, (_, i) => i + 1);
+      const CHANNEL_LABELS = CHANNELS.map((c) => `Ch ${c}`);
+
+      const btnConnect   = document.getElementById("btnConnect");
+      const btnDemo      = document.getElementById("btnDemo");
+      const btnPause     = document.getElementById("btnPause");
+      const noticeBanner = document.getElementById("noticeBanner");
+      const statusBadge  = document.getElementById("statusBadge");
+      const statusText   = document.getElementById("statusText");
+      const sweepRateEl  = document.getElementById("sweepRate");
+      const totalPktsEl  = document.getElementById("totalPkts");
+      const apCountEl    = document.getElementById("apCount");
+      const bestChanEl   = document.getElementById("bestChannel");
+      const apTableBody  = document.getElementById("apTableBody");
+
+      let serialPort = null;
+      let serialReader = null;
+      let readableStreamClosed = null;
+      let isConnected = false;
+      let isDemo = false;
+      let isPaused = false;
+      let demoTimer = null;
+
+      let sweepTimestamps = [];
+      let latestAps = [];
+      let sortState = { key: "rssi", asc: false };
+
+      // ---------------------------------------------------------------------
+      // Utility Functions
+      // ---------------------------------------------------------------------
+      function showNotice(msg) {
+        if (!msg) {
+          noticeBanner.textContent = "";
+          noticeBanner.classList.remove("visible");
+          return;
+        }
+        noticeBanner.textContent = msg;
+        noticeBanner.classList.add("visible");
+      }
+
+      function rssiToPercent(rssi) {
+        if (typeof rssi !== "number" || Number.isNaN(rssi)) return 0;
+        return Math.max(0, Math.min(100, Math.round(2 * (rssi + 100))));
+      }
+
+      function congestionColor(pct) {
+        if (pct >= 65) return "rgba(239, 68, 68, 0.85)";   // Red (Crowded)
+        if (pct >= 35) return "rgba(245, 158, 11, 0.85)";  // Amber (Moderate)
+        return "rgba(16, 185, 129, 0.85)";                 // Emerald (Clean)
+      }
+
+      function congestionBorder(pct) {
+        if (pct >= 65) return "#ef4444";
+        if (pct >= 35) return "#f59e0b";
+        return "#10b981";
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function updateStatusUI() {
+        statusBadge.classList.remove("live", "demo", "paused");
+        if (isPaused && (isConnected || isDemo)) {
+          statusBadge.classList.add("paused");
+          statusText.textContent = isConnected ? "USB Serial (Paused)" : "Demo Mode (Paused)";
+        } else if (isConnected) {
+          statusBadge.classList.add("live");
+          statusText.textContent = "USB Serial Connected (115200)";
+        } else if (isDemo) {
+          statusBadge.classList.add("demo");
+          statusText.textContent = "Demo Mode Active";
+        } else {
+          statusText.textContent = "Disconnected";
+        }
+
+        btnConnect.textContent = isConnected ? "Disconnect ESP32-S3" : "Connect ESP32-S3 (USB Serial)";
+        btnConnect.classList.toggle("connected", isConnected);
+        btnDemo.classList.toggle("demo-active", isDemo);
+        btnDemo.textContent = isDemo ? "Stop Demo Mode" : "Demo Mode (Simulated Data)";
+
+        btnPause.disabled = !(isConnected || isDemo);
+        btnPause.textContent = isPaused ? "Resume Stream" : "Pause Stream";
+        btnPause.classList.toggle("pause-active", isPaused);
+      }
+
+      // ---------------------------------------------------------------------
+      // Chart.js Initialization
+      // ---------------------------------------------------------------------
+      Chart.defaults.color = "#94a3b8";
+      Chart.defaults.borderColor = "rgba(35, 47, 72, 0.7)";
+      Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+      const trafficChart = new Chart(document.getElementById("trafficChart"), {
+        type: "bar",
+        data: {
+          labels: CHANNEL_LABELS,
+          datasets: [{
+            label: "Packets / Sweep",
+            data: Array(13).fill(0),
+            backgroundColor: "rgba(56, 189, 248, 0.75)",
+            borderColor: "#38bdf8",
+            borderWidth: 1,
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 320 },
+          plugins: {
+            legend: { display: false }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              suggestedMax: 50,
+              title: { display: true, text: "802.11 Frames" }
+            }
+          }
+        }
+      });
+
+      const congestionChart = new Chart(document.getElementById("congestionChart"), {
+        type: "bar",
+        data: {
+          labels: CHANNEL_LABELS,
+          datasets: [{
+            label: "Signal Strength (%)",
+            data: Array(13).fill(0),
+            backgroundColor: Array(13).fill("rgba(16, 185, 129, 0.85)"),
+            borderColor: Array(13).fill("#10b981"),
+            borderWidth: 1,
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 320 },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `Congestion / Signal: ${ctx.parsed.y}%`
+              }
+            }
+          },
+          scales: {
+            y: {
+              min: 0,
+              max: 100,
+              title: { display: true, text: "Signal Strength (%)" }
+            }
+          }
+        }
+      });
+
+      // ---------------------------------------------------------------------
+      // Telemetry Ingestion & Rendering
+      // ---------------------------------------------------------------------
+      function processSweepPayload(payload) {
+        if (!payload || !Array.isArray(payload.channels)) return;
+
+        // Track sweep rate over a 6-second sliding window
+        const now = performance.now();
+        sweepTimestamps.push(now);
+        sweepTimestamps = sweepTimestamps.filter((t) => now - t <= 6000);
+        if (sweepTimestamps.length >= 2) {
+          const spanSec = (sweepTimestamps[sweepTimestamps.length - 1] - sweepTimestamps[0]) / 1000;
+          const rate = spanSec > 0 ? (sweepTimestamps.length - 1) / spanSec : 0;
+          sweepRateEl.textContent = rate.toFixed(2);
+        }
+
+        if (isPaused) return;
+
+        const pktsByCh = Array(13).fill(0);
+        const pctByCh  = Array(13).fill(0);
+        let totalPkts  = 0;
+
+        for (const entry of payload.channels) {
+          const idx = Number(entry.ch) - 1;
+          if (idx >= 0 && idx < 13) {
+            const pkts = Math.max(0, Number(entry.pkts) || 0);
+            const rssi = Number(entry.rssi);
+            pktsByCh[idx] = pkts;
+            pctByCh[idx]  = pkts > 0 ? rssiToPercent(rssi) : 0;
+            totalPkts += pkts;
+          }
+        }
+
+        // Update Traffic Chart
+        trafficChart.data.datasets[0].data = pktsByCh;
+        trafficChart.update();
+
+        // Update Congestion Chart
+        congestionChart.data.datasets[0].data = pctByCh;
+        congestionChart.data.datasets[0].backgroundColor = pctByCh.map(congestionColor);
+        congestionChart.data.datasets[0].borderColor     = pctByCh.map(congestionBorder);
+        congestionChart.update();
+
+        // Recommend cleanest non-overlapping channel (1, 6, or 11)
+        const nonOverlapping = [1, 6, 11];
+        let bestCh = 1;
+        let bestScore = Infinity;
+        for (const ch of nonOverlapping) {
+          const score = pktsByCh[ch - 1] + pctByCh[ch - 1];
+          if (score < bestScore) {
+            bestScore = score;
+            bestCh = ch;
+          }
+        }
+        bestChanEl.textContent = `Ch ${bestCh}`;
+        totalPktsEl.textContent = totalPkts.toLocaleString();
+
+        // Update AP Table
+        latestAps = Array.isArray(payload.aps) ? payload.aps : [];
+        apCountEl.textContent = latestAps.length;
+        renderApTable();
+      }
+
+      function renderApTable() {
+        if (!latestAps.length) {
+          apTableBody.innerHTML = `
+            <tr>
+              <td colspan="5" class="empty-state">No 802.11 Beacon frames captured in this sweep.</td>
+            </tr>`;
+          return;
+        }
+
+        const enriched = latestAps.map((ap) => ({
+          ssid: ap.ssid || "<Hidden>",
+          bssid: ap.bssid || "00:00:00:00:00:00",
+          ch: Number(ap.ch) || 0,
+          rssi: Number(ap.rssi) || -100,
+          pct: rssiToPercent(Number(ap.rssi) || -100)
+        }));
+
+        enriched.sort((a, b) => {
+          const { key, asc } = sortState;
+          let cmp = 0;
+          if (typeof a[key] === "string") {
+            cmp = a[key].localeCompare(b[key]);
+          } else {
+            cmp = a[key] - b[key];
+          }
+          return asc ? cmp : -cmp;
+        });
+
+        apTableBody.innerHTML = enriched.map((ap) => {
+          const activeBars = Math.max(1, Math.ceil(ap.pct / 20));
+          const tier = ap.pct >= 65 ? "strong" : ap.pct >= 35 ? "medium" : "weak";
+          const barsHtml = [1, 2, 3, 4, 5]
+            .map((n) => `<span class="bar ${n <= activeBars ? "active" : ""}"></span>`)
+            .join("");
+
+          return `
+            <tr>
+              <td><strong>${escapeHtml(ap.ssid)}</strong></td>
+              <td class="mono">${escapeHtml(ap.bssid)}</td>
+              <td><span class="ch-pill">${ap.ch}</span></td>
+              <td class="mono">${ap.rssi} dBm</td>
+              <td>
+                <div class="signal-cell">
+                  <div class="signal-bars ${tier}">${barsHtml}</div>
+                  <span class="mono">${ap.pct}%</span>
+                </div>
+              </td>
+            </tr>`;
+        }).join("");
+      }
+
+      // Column header sorting
+      document.querySelectorAll("thead th[data-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key = th.dataset.sort;
+          if (sortState.key === key) {
+            sortState.asc = !sortState.asc;
+          } else {
+            sortState.key = key;
+            sortState.asc = (key === "ssid" || key === "bssid" || key === "ch");
+          }
+          document.querySelectorAll("thead th .sort-arrow").forEach((el) => (el.textContent = ""));
+          th.querySelector(".sort-arrow").innerHTML = sortState.asc ? "&#9650;" : "&#9660;";
+          renderApTable();
+        });
+      });
+
+      // ---------------------------------------------------------------------
+      // Web Serial API Connection
+      // ---------------------------------------------------------------------
+      async function connectSerial() {
+        if (!("serial" in navigator)) {
+          showNotice("Web Serial API is not supported in this browser. Please open this file in Google Chrome or Microsoft Edge, or use Demo Mode.");
+          return;
+        }
+
+        if (isDemo) stopDemoMode();
+        showNotice("");
+
+        try {
+          serialPort = await navigator.serial.requestPort();
+          await serialPort.open({ baudRate: 115200 });
+          // Assert DTR so ESP32-S3 native USB CDC begins transmitting
+          try {
+            await serialPort.setSignals({ dataTerminalReady: true, requestToSend: false });
+          } catch {}
+
+          isConnected = true;
+          isPaused = false;
+          sweepTimestamps = [];
+          updateStatusUI();
+
+          const textDecoder = new TextDecoderStream();
+          readableStreamClosed = serialPort.readable.pipeTo(textDecoder.writable);
+          serialReader = textDecoder.readable.getReader();
+
+          let lineBuffer = "";
+          while (true) {
+            const { value, done } = await serialReader.read();
+            if (done) break;
+            if (value) {
+              lineBuffer += value;
+              const lines = lineBuffer.split("\n");
+              lineBuffer = lines.pop(); // Keep incomplete trailing line
+              for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line.startsWith("{")) continue;
+                try {
+                  const parsed = JSON.parse(line);
+                  processSweepPayload(parsed);
+                } catch {
+                  // Ignore partial or malformed serial line on initial sync
+                }
+              }
+            }
+          }
+        } catch (err) {
+          if (err && err.name !== "NotFoundError") {
+            showNotice(`Serial error: ${err.message}`);
+          }
+        } finally {
+          await cleanupSerial();
+        }
+      }
+
+      async function disconnectSerial() {
+        if (serialReader) {
+          try { await serialReader.cancel(); } catch {}
+        }
+        await cleanupSerial();
+      }
+
+      async function cleanupSerial() {
+        if (serialReader) {
+          try { serialReader.releaseLock(); } catch {}
+          serialReader = null;
+        }
+        if (readableStreamClosed) {
+          try { await readableStreamClosed; } catch {}
+          readableStreamClosed = null;
+        }
+        if (serialPort) {
+          try { await serialPort.close(); } catch {}
+          serialPort = null;
+        }
+        isConnected = false;
+        updateStatusUI();
+      }
+
+      // ---------------------------------------------------------------------
+      // Demo Mode (Simulated 2.4 GHz Environment)
+      // ---------------------------------------------------------------------
+      const DEMO_APS = [
+        { ssid: "Campus_WiFi_5G_Lab", bssid: "A4:2B:8C:11:4F:02", ch: 6,  baseRssi: -48 },
+        { ssid: "Engineering_Dept",   bssid: "D8:47:32:9A:C0:18", ch: 1,  baseRssi: -56 },
+        { ssid: "Embedded_IOT_Net",   bssid: "24:6F:28:7B:19:E4", ch: 11, baseRssi: -62 },
+        { ssid: "Cafe_Guest_24",      bssid: "B0:BE:76:54:33:A1", ch: 6,  baseRssi: -68 },
+        { ssid: "Printer_HP_Direct",  bssid: "3C:52:82:09:DF:77", ch: 3,  baseRssi: -75 },
+        { ssid: "Dorm_Router_402",    bssid: "F4:F2:6D:88:12:5C", ch: 6,  baseRssi: -79 },
+        { ssid: "<Hidden>",           bssid: "7C:10:C9:44:2A:90", ch: 11, baseRssi: -83 }
+      ];
+
+      function emitDemoSweep() {
+        const channels = CHANNELS.map((ch) => {
+          // Simulate realistic 2.4 GHz congestion around Ch 1, 6, 11
+          let basePkts = 3;
+          let baseRssi = -92;
+          if (ch === 6)       { basePkts = 64; baseRssi = -51; }
+          else if (ch === 1)  { basePkts = 38; baseRssi = -61; }
+          else if (ch === 11) { basePkts = 24; baseRssi = -69; }
+          else if (ch === 5 || ch === 7) { basePkts = 18; baseRssi = -72; }
+          else if (ch === 2 || ch === 10) { basePkts = 11; baseRssi = -78; }
+
+          const jitterPkts = Math.max(0, Math.round(basePkts + (Math.random() * 16 - 8)));
+          const jitterRssi = Math.max(-98, Math.min(-35, Math.round(baseRssi + (Math.random() * 6 - 3))));
+          return { ch, pkts: jitterPkts, rssi: jitterRssi };
+        });
+
+        const aps = DEMO_APS.map((ap) => ({
+          ssid: ap.ssid,
+          bssid: ap.bssid,
+          ch: ap.ch,
+          rssi: Math.max(-95, Math.min(-32, Math.round(ap.baseRssi + (Math.random() * 6 - 3))))
+        }));
+
+        processSweepPayload({ channels, aps });
+      }
+
+      function startDemoMode() {
+        if (isConnected) disconnectSerial();
+        showNotice("");
+        isDemo = true;
+        isPaused = false;
+        sweepTimestamps = [];
+        updateStatusUI();
+        emitDemoSweep();
+        demoTimer = setInterval(emitDemoSweep, 1560); // Matches 13 * 120ms sweep cadence
+      }
+
+      function stopDemoMode() {
+        if (demoTimer) {
+          clearInterval(demoTimer);
+          demoTimer = null;
+        }
+        isDemo = false;
+        updateStatusUI();
+      }
+
+      // ---------------------------------------------------------------------
+      // Button Handlers
+      // ---------------------------------------------------------------------
+      btnConnect.addEventListener("click", () => {
+        if (isConnected) disconnectSerial();
+        else connectSerial();
+      });
+
+      btnDemo.addEventListener("click", () => {
+        if (isDemo) stopDemoMode();
+        else startDemoMode();
+      });
+
+      btnPause.addEventListener("click", () => {
+        isPaused = !isPaused;
+        updateStatusUI();
+      });
+
+      updateStatusUI();
+    })();
+  </script>
+</body>
+</html>
